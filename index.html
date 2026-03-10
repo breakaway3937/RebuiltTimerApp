@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FRC 2026 REBUILT — Match Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --red: #e8001c; --red-dark: #9b0013; --red-glow: rgba(232,0,28,0.4);
+    --blue: #0047d4; --blue-dark: #002d8c; --blue-glow: rgba(0,71,212,0.4);
+    --surface: #0d0d1a; --text: #f0f0ff; --text-dim: rgba(240,240,255,0.5);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; min-height:100vh; font-family:'Rajdhani',sans-serif; background:var(--surface); color:var(--text); }
+
+  /* Only one screen shown at a time via display */
+  .screen { display:none; width:100%; }
+  .screen.active { display:flex; }
+
+  /* ════ SETUP ════ */
+  #setup-screen {
+    background: linear-gradient(135deg,#0d0d1a 0%,#1a1a2e 50%,#0d0d1a 100%);
+    min-height:100vh; flex-direction:column; align-items:center;
+    justify-content:center; padding:32px 16px 40px; overflow-y:auto;
+  }
+  .setup-box {
+    width:min(480px,100%);
+    background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.1);
+    border-radius:20px; padding:34px 30px 30px;
+  }
+  .logo { text-align:center; margin-bottom:26px; }
+  .logo-badge {
+    display:inline-block; background:linear-gradient(135deg,var(--blue),#0099ff);
+    padding:5px 16px; border-radius:4px; font-family:'Orbitron',monospace;
+    font-size:10px; font-weight:700; letter-spacing:3px; text-transform:uppercase; margin-bottom:10px;
+  }
+  .logo h1 {
+    font-family:'Orbitron',monospace; font-size:clamp(22px,6vw,34px); font-weight:900; letter-spacing:2px;
+    background:linear-gradient(90deg,#fff,rgba(255,255,255,0.7));
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+  }
+  .logo p { font-size:12px; color:var(--text-dim); letter-spacing:2px; text-transform:uppercase; margin-top:5px; }
+  .divider { height:1px; background:linear-gradient(90deg,transparent,rgba(255,255,255,0.15),transparent); margin:18px 0; }
+  .field-group { margin-bottom:18px; }
+  .field-label { display:block; font-size:10px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--text-dim); margin-bottom:8px; }
+  .toggle-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+
+  .pick-btn {
+    padding:13px 10px; border:2px solid rgba(255,255,255,0.1); border-radius:10px;
+    background:rgba(255,255,255,0.04); color:var(--text);
+    font-family:'Orbitron',monospace; font-size:13px; font-weight:700; letter-spacing:2px;
+    cursor:pointer; transition:all 0.18s;
+    display:flex; align-items:center; justify-content:center; gap:7px;
+  }
+  .pick-btn.col { flex-direction:column; gap:3px; }
+  .pick-btn .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+  .pick-btn .sub { font-family:'Rajdhani',sans-serif; font-size:10px; font-weight:400; opacity:0.6; letter-spacing:1px; }
+
+  .pick-btn.red-style.active, .pick-btn.red-style:hover  { background:rgba(232,0,28,0.15); border-color:var(--red); box-shadow:0 0 18px var(--red-glow); color:#ff4d5e; }
+  .pick-btn.blue-style.active,.pick-btn.blue-style:hover { background:rgba(0,71,212,0.15); border-color:var(--blue); box-shadow:0 0 18px var(--blue-glow); color:#5599ff; }
+  .pick-btn.won-style.active, .pick-btn.won-style:hover  { background:rgba(68,204,68,0.12); border-color:#44cc44; color:#88ff88; }
+  .pick-btn.lost-style.active,.pick-btn.lost-style:hover { background:rgba(204,68,68,0.12); border-color:#cc4444; color:#ff8888; }
+
+  .start-btn {
+    width:100%; padding:16px; border:none; border-radius:12px;
+    background:linear-gradient(135deg,var(--blue),#0099ff); color:white;
+    font-family:'Orbitron',monospace; font-size:15px; font-weight:700; letter-spacing:3px;
+    cursor:pointer; transition:all 0.2s; margin-top:6px; position:relative; overflow:hidden;
+  }
+  .start-btn::before { content:''; position:absolute; inset:0; background:linear-gradient(135deg,transparent,rgba(255,255,255,0.1),transparent); transform:translateX(-100%); transition:transform 0.4s; }
+  .start-btn:hover::before { transform:translateX(100%); }
+  .start-btn:hover { transform:translateY(-1px); box-shadow:0 8px 25px rgba(0,71,212,0.4); }
+  .start-btn:active { transform:translateY(0); }
+
+  /* ════ MATCH ════ */
+  #match-screen {
+    position:relative; height:100vh; width:100%;
+    flex-direction:column; align-items:stretch; overflow:hidden;
+  }
+  .match-bg { position:absolute; inset:0; transition:background 0.5s ease; z-index:0; }
+  #particles-canvas { position:absolute; inset:0; z-index:1; pointer-events:none; opacity:0.45; }
+  #flash-overlay { position:absolute; inset:0; z-index:5; pointer-events:none; opacity:0; background:white; transition:opacity 0.1s; }
+
+  .match-content {
+    position:relative; z-index:2;
+    display:grid;
+    grid-template-rows: auto 1fr auto auto auto;
+    grid-template-areas: "topbar" "center" "progress" "timeline" "bottombar";
+    width:100%; height:100vh;
+    padding:14px 20px 14px; gap:0;
+  }
+
+  /* Top bar */
+  .top-bar {
+    grid-area: topbar;
+    width:100%; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding-bottom:10px;
+  }
+  .phase-badge { display:flex; flex-direction:column; gap:1px; min-width:0; }
+  .phase-label { font-size:10px; font-weight:700; letter-spacing:3px; text-transform:uppercase; opacity:0.5; }
+  .phase-name  { font-family:'Orbitron',monospace; font-size:clamp(14px,2.2vw,22px); font-weight:700; letter-spacing:1px; }
+
+  .top-center { display:flex; flex-direction:column; align-items:center; gap:6px; flex-shrink:0; }
+  .hub-badge {
+    padding:8px 22px; border-radius:100px; font-family:'Orbitron',monospace;
+    font-size:clamp(13px,2vw,18px); font-weight:700; letter-spacing:2px; text-transform:uppercase;
+    border:2px solid currentColor; transition:all 0.3s; white-space:nowrap;
+  }
+  .hub-badge.active  { color:#88ff88; border-color:#44cc44; background:rgba(68,204,68,0.15); box-shadow:0 0 20px rgba(68,204,68,0.4); }
+  .hub-badge.inactive{ color:#ff8888; border-color:#cc4444; background:rgba(204,68,68,0.15); box-shadow:0 0 20px rgba(204,68,68,0.4); }
+
+  .alliance-pill { display:flex; align-items:center; gap:6px; background:rgba(0,0,0,0.3); padding:5px 14px; border-radius:100px; border:1px solid rgba(255,255,255,0.12); }
+  .apdot { width:9px; height:9px; border-radius:50%; }
+  .aptext { font-family:'Orbitron',monospace; font-size:12px; font-weight:700; letter-spacing:2px; }
+
+  .top-right { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0; }
+  .top-btn { background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.18); color:var(--text-dim); font-family:'Rajdhani',sans-serif; font-size:13px; font-weight:600; letter-spacing:1px; padding:6px 14px; border-radius:6px; cursor:pointer; transition:all 0.2s; white-space:nowrap; }
+  .top-btn:hover { background:rgba(255,255,255,0.14); color:white; }
+
+  .auto-pill { display:flex; align-items:center; gap:7px; background:rgba(0,0,0,0.3); padding:5px 6px 5px 13px; border-radius:100px; border:1px solid rgba(255,255,255,0.12); }
+  .auto-pill-label { font-size:10px; font-weight:700; letter-spacing:2px; text-transform:uppercase; opacity:0.55; }
+  .auto-pill-btn { padding:4px 12px; border-radius:100px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.06); color:white; font-family:'Rajdhani',sans-serif; font-size:12px; font-weight:700; letter-spacing:1px; cursor:pointer; transition:all 0.2s; }
+  .auto-pill-btn.won  { background:rgba(68,204,68,0.2); border-color:#44cc44; color:#88ff88; }
+  .auto-pill-btn.lost { background:rgba(200,80,80,0.15); border-color:#cc4444; color:#ff8888; }
+
+  /* Center — takes all available vertical space */
+  .timer-center {
+    grid-area: center;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:clamp(4px,1vh,14px);
+  }
+  .timer-ctx { font-size:clamp(9px,1.2vw,13px); font-weight:600; letter-spacing:5px; text-transform:uppercase; opacity:0.5; }
+  .countdown {
+    font-family:'Orbitron',monospace;
+    font-size:clamp(100px, 22vw, min(34vh, 220px));
+    font-weight:900; line-height:1; letter-spacing:-4px;
+    transition:color 0.3s; text-shadow:0 0 30px currentColor;
+  }
+  .countdown.urgent { animation:urg 0.5s ease-in-out infinite alternate; }
+  @keyframes urg { from{opacity:1;transform:scale(1)} to{opacity:0.8;transform:scale(1.03)} }
+  .phase-sub { font-size:clamp(13px,2.2vw,22px); font-weight:600; letter-spacing:2px; opacity:0.65; text-align:center; text-transform:uppercase; }
+
+  /* Progress bar */
+  .prog-wrap { grid-area:progress; width:100%; padding:0 0 14px; }
+  .prog-labels { display:flex; justify-content:space-between; font-size:10px; font-weight:600; letter-spacing:2px; opacity:0.45; text-transform:uppercase; margin-bottom:5px; }
+  .prog-bar { height:6px; background:rgba(255,255,255,0.1); border-radius:3px; overflow:hidden; }
+  .prog-fill { height:100%; border-radius:3px; background:white; transition:width 0.15s linear; box-shadow:0 0 8px white; }
+
+  /* Timeline — full width, taller blocks */
+  .timeline { grid-area:timeline; width:100%; display:flex; gap:4px; align-items:stretch; padding-bottom:12px; }
+  .tblock {
+    flex:1; min-height:52px; border-radius:8px; display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    font-family:'Orbitron',monospace; font-size:clamp(7px,1vw,10px); font-weight:700;
+    letter-spacing:0.5px; opacity:0.28; transition:all 0.3s; border:2px solid transparent;
+    text-align:center; line-height:1.4; padding:4px 2px; gap:2px;
+  }
+  .tblock.cur  { opacity:1; border-color:rgba(255,255,255,0.7); box-shadow:0 0 14px rgba(255,255,255,0.22); transform:scaleY(1.05); }
+  .tblock.past { opacity:0.55; }
+
+  /* Bottom bar */
+  .bottom-bar {
+    grid-area: bottombar;
+    width:100%; display:flex; align-items:center; justify-content:center; gap:20px;
+  }
+  .match-t-display { text-align:center; }
+  .match-t-label { font-size:10px; font-weight:700; letter-spacing:3px; text-transform:uppercase; opacity:0.35; margin-bottom:1px; }
+  .match-t-val { font-family:'Orbitron',monospace; font-size:clamp(24px,4vw,38px); font-weight:700; opacity:0.80; }
+
+  .pause-btn { padding:10px 28px; border-radius:12px; border:2px solid rgba(255,255,255,0.28); background:rgba(255,255,255,0.07); color:white; font-family:'Orbitron',monospace; font-size:clamp(11px,1.4vw,14px); font-weight:700; letter-spacing:2px; cursor:pointer; transition:all 0.2s; }
+  .pause-btn:hover { background:rgba(255,255,255,0.15); border-color:rgba(255,255,255,0.55); }
+
+  /* End overlay */
+  #end-overlay { position:absolute; inset:0; background:rgba(0,0,0,0.87); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:10; backdrop-filter:blur(10px); opacity:0; pointer-events:none; transition:opacity 0.5s; }
+  #end-overlay.show { opacity:1; pointer-events:all; }
+  .end-title { font-family:'Orbitron',monospace; font-size:clamp(32px,8vw,65px); font-weight:900; letter-spacing:4px; margin-bottom:10px; text-shadow:0 0 40px white; animation:endp 1.5s ease-in-out infinite alternate; }
+  @keyframes endp { from{transform:scale(1)} to{transform:scale(1.03)} }
+  .end-sub { font-size:14px; letter-spacing:3px; text-transform:uppercase; opacity:0.5; margin-bottom:30px; }
+  .end-btn { padding:14px 36px; border-radius:10px; border:2px solid rgba(255,255,255,0.33); background:rgba(255,255,255,0.1); color:white; font-family:'Orbitron',monospace; font-size:14px; font-weight:700; letter-spacing:2px; cursor:pointer; transition:all 0.2s; }
+  .end-btn:hover { background:rgba(255,255,255,0.2); }
+
+  .sound-howto { margin-bottom:10px; border:1px solid rgba(255,255,255,0.12); border-radius:8px; overflow:hidden; }
+  .sound-howto summary { padding:8px 12px; font-size:12px; font-weight:600; color:var(--text-dim); cursor:pointer; user-select:none; list-style:none; }
+  .sound-howto summary::-webkit-details-marker { display:none; }
+  .sound-howto summary:hover { color:white; background:rgba(255,255,255,0.04); }
+  .sound-howto-body { padding:10px 12px; font-size:11px; color:var(--text-dim); line-height:1.55; border-top:1px solid rgba(255,255,255,0.08); }
+  .sound-howto-body p { margin:0 0 6px; }
+  .sound-howto-body strong { color:var(--text); }
+  .path-box { background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.15); border-radius:5px; padding:6px 10px; font-family:monospace; font-size:11px; color:#aef; margin:5px 0 8px; word-break:break-all; }
+  .sound-file-list { margin:4px 0 8px 16px; padding:0; }
+  .sound-file-list li { margin-bottom:3px; }
+  .sound-file-list code { background:rgba(255,255,255,0.07); border-radius:3px; padding:1px 4px; font-size:10px; color:#ffd; }
+
+ flex-direction:column; gap:6px; }
+  .sound-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .sound-label { font-size:12px; font-weight:600; color:var(--text); flex:1; }
+  .sound-hint { font-size:10px; opacity:0.5; font-weight:400; }
+  .file-pick { display:flex; align-items:center; cursor:pointer; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:5px 10px; font-size:11px; color:var(--text-dim); transition:all 0.2s; }
+  .file-pick:hover { background:rgba(255,255,255,0.1); color:white; }
+  .file-pick input[type=file] { display:none; }
+  .file-pick span { overflow:hidden; text-overflow:ellipsis; max-width:100px; display:block; white-space:nowrap; }
+  .file-pick.loaded { border-color:#44cc44; color:#88ff88; }
+
+  @media(max-height:540px){
+    .countdown{ font-size:clamp(60px,15vw,100px); }
+    .match-content{ padding:8px 12px 8px; }
+    .tblock{ min-height:36px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══ SETUP ═══ -->
+<div id="setup-screen" class="screen active">
+  <div class="setup-box">
+    <div class="logo">
+      <div class="logo-badge">FRC 2026</div>
+      <h1>REBUILT</h1>
+      <p>Practice Match Timer</p>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="field-group">
+      <span class="field-label">Your Alliance</span>
+      <div class="toggle-row">
+        <button class="pick-btn red-style active" id="btn-red" onclick="selectAlliance('red')">
+          <span class="dot" style="background:var(--red)"></span> RED
+        </button>
+        <button class="pick-btn blue-style" id="btn-blue" onclick="selectAlliance('blue')">
+          <span class="dot" style="background:var(--blue)"></span> BLUE
+        </button>
+      </div>
+    </div>
+
+    <div class="field-group">
+      <span class="field-label">Include Autonomous Period</span>
+      <div class="toggle-row">
+        <button class="pick-btn won-style active" id="btn-auto-on" onclick="selectAutoInclude(true)">
+          AUTO ON<span class="sub" style="display:block;font-family:'Rajdhani',sans-serif;font-size:10px;font-weight:400;opacity:0.6;letter-spacing:1px;margin-top:2px;">20s auto runs</span>
+        </button>
+        <button class="pick-btn lost-style" id="btn-auto-off" onclick="selectAutoInclude(false)">
+          AUTO OFF<span class="sub" style="display:block;font-family:'Rajdhani',sans-serif;font-size:10px;font-weight:400;opacity:0.6;letter-spacing:1px;margin-top:2px;">Skip to teleop</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="auto-result-group" class="field-group">
+      <span class="field-label">Autonomous Result</span>
+      <div class="toggle-row">
+        <button class="pick-btn won-style col" id="btn-won" onclick="selectAuto('won')">
+          WON AUTO
+          <span class="sub">Hub inactive Shift 1 &amp; 3</span>
+        </button>
+        <button class="pick-btn lost-style col active" id="btn-lost" onclick="selectAuto('lost')">
+          LOST AUTO
+          <span class="sub">Hub active Shift 1 &amp; 3</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="divider"></div>
+
+    <!-- Sound uploads -->
+    <div class="field-group">
+      <span class="field-label">Match Sounds <span style="font-size:9px;opacity:0.5;letter-spacing:1px;">(optional)</span></span>
+
+      <!-- How to get real sounds -->
+      <details class="sound-howto">
+        <summary>📋 How to get the real FRC sounds</summary>
+        <div class="sound-howto-body">
+          <p>The official sounds are bundled inside the <strong>FRC Driver Station</strong> (installed via NI FRC Game Tools). Once installed on Windows, find the audio files here:</p>
+          <div class="path-box">C:\Program Files (x86)\FRC Driver Station\Sounds\</div>
+          <p>Look for files named something like:</p>
+          <ul class="sound-file-list">
+            <li><code>cavalry_charge.wav</code> → Cavalry Charge</li>
+            <li><code>buzzer.wav</code> → Buzzer</li>
+            <li><code>three_bells.wav</code> → 3 Bells</li>
+            <li><code>power_up_linear_popping.wav</code> → Linear Pop</li>
+            <li><code>steam_whistle.wav</code> → Steam Whistle</li>
+          </ul>
+          <p>Copy those files, then upload them below. Until then, synthesized approximations will play.</p>
+          <p style="opacity:0.5;font-size:10px;">Download FRC Game Tools: ni.com → search "FRC Game Tools" (free, requires NI account)</p>
+        </div>
+      </details>
+
+      <div class="sound-upload-grid">
+        <div class="sound-row"><label class="sound-label">🎺 Cavalry Charge <span class="sound-hint">(match start)</span></label><label class="file-pick"><input type="file" accept="audio/*" onchange="loadSound('cavalry',this)"><span id="snd-cavalry">Choose file…</span></label></div>
+        <div class="sound-row"><label class="sound-label">📯 Buzzer <span class="sound-hint">(auto end / match end)</span></label><label class="file-pick"><input type="file" accept="audio/*" onchange="loadSound('buzzer',this)"><span id="snd-buzzer">Choose file…</span></label></div>
+        <div class="sound-row"><label class="sound-label">🔔 3 Bells <span class="sound-hint">(teleop start)</span></label><label class="file-pick"><input type="file" accept="audio/*" onchange="loadSound('bells',this)"><span id="snd-bells">Choose file…</span></label></div>
+        <div class="sound-row"><label class="sound-label">⚡ Linear Pop <span class="sound-hint">(each shift)</span></label><label class="file-pick"><input type="file" accept="audio/*" onchange="loadSound('pop',this)"><span id="snd-pop">Choose file…</span></label></div>
+        <div class="sound-row"><label class="sound-label">🚂 Steam Whistle <span class="sound-hint">(end game)</span></label><label class="file-pick"><input type="file" accept="audio/*" onchange="loadSound('whistle',this)"><span id="snd-whistle">Choose file…</span></label></div>
+      </div>
+      <div style="font-size:10px;color:var(--text-dim);margin-top:8px;opacity:0.6;">Uploads stay in this browser tab only — nothing is sent anywhere.</div>
+    </div>
+
+    <div class="divider"></div>
+    <button class="start-btn" onclick="startMatch()">&#9654;&nbsp; START MATCH</button>
+  </div>
+</div>
+
+<!-- ═══ MATCH ═══ -->
+<div id="match-screen" class="screen">
+  <div class="match-bg" id="mbg"></div>
+  <canvas id="particles-canvas"></canvas>
+  <div id="flash-overlay"></div>
+
+  <div class="match-content">
+
+    <div class="top-bar">
+      <div class="phase-badge">
+        <span class="phase-label">Period</span>
+        <span class="phase-name" id="phase-name">AUTONOMOUS</span>
+      </div>
+
+      <div class="top-center">
+        <div class="hub-badge active" id="hub-badge">&#11044; HUB ACTIVE</div>
+        <div class="alliance-pill">
+          <div class="apdot" id="apdot"></div>
+          <span class="aptext" id="aptext">RED</span>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <button class="top-btn" onclick="resetToSetup()">&#8592; RESET</button>
+        <div class="auto-pill">
+          <span class="auto-pill-label">AUTO</span>
+          <button class="auto-pill-btn lost" id="auto-pill-btn" onclick="toggleAuto()">LOST</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="timer-center">
+      <div class="timer-ctx">PHASE COUNTDOWN</div>
+      <div class="countdown" id="countdown">0:20</div>
+      <div class="phase-sub" id="phase-sub">AUTONOMOUS PERIOD</div>
+    </div>
+
+    <div class="prog-wrap">
+      <div class="prog-labels">
+        <span id="prog-left">PHASE</span>
+        <span id="prog-right">0:20</span>
+      </div>
+      <div class="prog-bar">
+        <div class="prog-fill" id="prog-fill" style="width:100%"></div>
+      </div>
+    </div>
+
+    <div class="timeline" id="timeline"></div>
+
+    <div class="bottom-bar">
+      <div class="match-t-display">
+        <div class="match-t-label">Total Match Time</div>
+        <div class="match-t-val" id="match-timer">2:40</div>
+      </div>
+      <button class="pause-btn" id="pause-btn" onclick="togglePause()">&#9646;&#9646; PAUSE</button>
+    </div>
+
+  </div>
+
+  <div id="end-overlay">
+    <div class="end-title">MATCH OVER</div>
+    <div class="end-sub">Final Buzzer</div>
+    <button class="end-btn" onclick="resetToSetup()">&#8617; New Match</button>
+  </div>
+</div>
+
+<script>
+/* ── Timing
+   Elapsed 0 = match start (auto begins)
+   0-20   AUTO
+   20-30  TRANSITION
+   30-55  SHIFT 1  (winner inactive)
+   55-80  SHIFT 2  (winner active)
+   80-105 SHIFT 3  (winner inactive)
+  105-130 SHIFT 4  (winner active)
+  130-160 END GAME
+*/
+const TOTAL = 160;
+const PH = [
+  {id:'auto',       lbl:'AUTONOMOUS', s:0,   e:20,  always:true              },
+  {id:'transition', lbl:'TRANSITION', s:20,  e:30,  always:true              },
+  {id:'shift1',     lbl:'SHIFT 1',    s:30,  e:55,  always:false, wA:false   },
+  {id:'shift2',     lbl:'SHIFT 2',    s:55,  e:80,  always:false, wA:true    },
+  {id:'shift3',     lbl:'SHIFT 3',    s:80,  e:105, always:false, wA:false   },
+  {id:'shift4',     lbl:'SHIFT 4',    s:105, e:130, always:false, wA:true    },
+  {id:'endgame',    lbl:'END GAME',   s:130, e:160, always:true              },
+];
+const C = {
+  red:  {hex:'#e8001c', dark:'#9b0013', text:'#ff4d5e'},
+  blue: {hex:'#0047d4', dark:'#002d8c', text:'#5599ff'},
+};
+
+let ally='red', wonAuto=false, includeAuto=true;
+let elapsed=0, running=false, lastTick=null, rafId=null, lastPhi=-1;
+
+function selectAlliance(v){
+  ally=v;
+  document.getElementById('btn-red').classList.toggle('active',v==='red');
+  document.getElementById('btn-blue').classList.toggle('active',v==='blue');
+}
+function selectAuto(v){
+  wonAuto=(v==='won');
+  document.getElementById('btn-won').classList.toggle('active',wonAuto);
+  document.getElementById('btn-lost').classList.toggle('active',!wonAuto);
+}
+function selectAutoInclude(v){
+  includeAuto=v;
+  document.getElementById('btn-auto-on').classList.toggle('active',v);
+  document.getElementById('btn-auto-off').classList.toggle('active',!v);
+  // Update the label to clarify why auto result still matters even when auto is off
+  document.querySelector('#auto-result-group .field-label').textContent =
+    v ? 'Autonomous Result' : 'Autonomous Result (sets hub shift order)';
+}
+
+function startMatch(){
+  // Unlock Web Audio on user gesture
+  getAudioCtx();
+  // If auto is off, start at elapsed=20 (skip auto period)
+  elapsed = includeAuto ? 0 : 20;
+  running=true; lastPhi=-1; lastTick=performance.now();
+  document.getElementById('setup-screen').classList.remove('active');
+  document.getElementById('match-screen').classList.add('active');
+  document.getElementById('end-overlay').classList.remove('show');
+  document.getElementById('pause-btn').innerHTML='&#9646;&#9646; PAUSE';
+  syncAutoPill();
+  buildTimeline();
+  updateUI();
+  initParticles();
+  rafId=requestAnimationFrame(tick);
+}
+
+function resetToSetup(){
+  running=false;
+  if(rafId) cancelAnimationFrame(rafId);
+  document.getElementById('match-screen').classList.remove('active');
+  document.getElementById('setup-screen').classList.add('active');
+  document.getElementById('end-overlay').classList.remove('show');
+}
+
+function togglePause(){
+  if(elapsed>=TOTAL) return;
+  running=!running;
+  document.getElementById('pause-btn').innerHTML=running?'&#9646;&#9646; PAUSE':'&#9654; RESUME';
+  if(running){lastTick=performance.now(); rafId=requestAnimationFrame(tick);}
+}
+
+function toggleAuto(){
+  wonAuto=!wonAuto;
+  syncAutoPill();
+  buildTimeline();
+  updateUI();
+}
+function syncAutoPill(){
+  const b=document.getElementById('auto-pill-btn');
+  b.textContent=wonAuto?'WON':'LOST';
+  b.className='auto-pill-btn '+(wonAuto?'won':'lost');
+}
+
+function tick(now){
+  if(!running) return;
+  elapsed=Math.min(elapsed+(now-lastTick)/1000, TOTAL);
+  lastTick=now;
+  updateUI();
+  if(elapsed<TOTAL){ rafId=requestAnimationFrame(tick); }
+  else{
+    running=false;
+    document.getElementById('pause-btn').innerHTML='&#9654; RESUME';
+    document.getElementById('end-overlay').classList.add('show');
+    try { playBuzzer(); } catch(e) {}
+  }
+}
+
+function phi(e){ for(let i=PH.length-1;i>=0;i--) if(e>=PH[i].s) return i; return 0; }
+function hubActive(i){ const p=PH[i]; if(p.always) return true; return wonAuto?p.wA:!p.wA; }
+function fmt(s){ const t=Math.max(0,Math.ceil(s)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }
+
+function updateUI(){
+  const i=phi(elapsed), p=PH[i], on=hubActive(i);
+  if(i!==lastPhi){
+    const isFirst = lastPhi < 0;
+    if(!isFirst) flash();
+    lastPhi=i;
+    updateTimeline(i);
+    playSoundForPhaseEntry(PH[i].id, isFirst);
+  }
+
+  const mc=C[ally], oc=C[ally==='red'?'blue':'red'];
+  const ac=on?mc:oc;
+
+  // bg
+  document.getElementById('mbg').style.background=`
+    radial-gradient(ellipse at 28% 38%,${ac.hex}16 0%,transparent 50%),
+    radial-gradient(ellipse at 72% 62%,${ac.dark}18 0%,transparent 50%),
+    linear-gradient(155deg,#0a0a18 0%,#171730 100%)`;
+
+  // countdown
+  const rem=p.e-elapsed;
+  const cd=document.getElementById('countdown');
+  cd.textContent=fmt(rem);
+  cd.style.color=ac.text;
+  cd.classList.toggle('urgent',rem<=5&&rem>0.05);
+
+  // phase
+  document.getElementById('phase-name').textContent=p.lbl;
+
+  // subtext
+  let sub='';
+  if(p.always){
+    if(p.id==='auto') sub='ALL HUBS ACTIVE — AUTONOMOUS';
+    else if(p.id==='transition') sub='ALL HUBS ACTIVE — TRANSITION';
+    else sub='ALL HUBS ACTIVE — END GAME';
+  } else {
+    const sn=i-1;
+    sub=on?`SHIFT ${sn} — YOUR HUB IS ACTIVE — SCORE!`:`SHIFT ${sn} — YOUR HUB INACTIVE — DEFEND`;
+  }
+  document.getElementById('phase-sub').textContent=sub;
+
+  // hub badge
+  const hb=document.getElementById('hub-badge');
+  hb.textContent=on?'\u2B24 HUB ACTIVE':'\u25CB HUB INACTIVE';
+  hb.className='hub-badge '+(on?'active':'inactive');
+
+  // alliance pill
+  document.getElementById('apdot').style.background=mc.hex;
+  document.getElementById('aptext').textContent=ally.toUpperCase();
+
+  // progress
+  const dur=p.e-p.s, pct=Math.max(0,100-(elapsed-p.s)/dur*100);
+  const pf=document.getElementById('prog-fill');
+  pf.style.width=pct+'%'; pf.style.background=ac.text; pf.style.boxShadow='0 0 8px '+ac.text;
+  document.getElementById('prog-left').textContent=p.lbl;
+  document.getElementById('prog-right').textContent=fmt(Math.max(0,p.e-elapsed));
+
+  // match timer — show time remaining from actual start point
+  const startOffset = includeAuto ? 0 : 20;
+  document.getElementById('match-timer').textContent=fmt(TOTAL-elapsed);
+  // Show total match duration label based on mode
+  document.querySelector('.match-t-label').textContent = includeAuto ? 'Total Match Time' : 'Teleop Time';
+
+  // particle tint
+  pTint=ac.hex;
+}
+
+function flash(){ const f=document.getElementById('flash-overlay'); f.style.opacity='0.28'; setTimeout(()=>{f.style.opacity='0';},130); }
+
+function buildTimeline(){
+  const tl=document.getElementById('timeline'); tl.innerHTML='';
+  const mc=C[ally], oc=C[ally==='red'?'blue':'red'];
+  PH.forEach((p,i)=>{
+    const el=document.createElement('div');
+    el.className='tblock'; el.id='tb'+i;
+    // Dim the auto block if auto is disabled
+    if(p.id==='auto' && !includeAuto){
+      el.style.background='rgba(255,255,255,0.04)';
+      el.style.opacity='0.18';
+      el.style.textDecoration='line-through';
+    } else {
+      el.style.background=p.always?'rgba(255,255,255,0.1)':(wonAuto?p.wA:!p.wA)?mc.hex+'50':oc.hex+'50';
+    }
+    el.innerHTML=p.lbl+'<br>'+(p.e-p.s)+'s';
+    tl.appendChild(el);
+  });
+  updateTimeline(lastPhi<0?(includeAuto?0:1):lastPhi);
+}
+function updateTimeline(cur){
+  PH.forEach((_,i)=>{
+    const el=document.getElementById('tb'+i);
+    if(!el) return;
+    el.classList.toggle('cur',i===cur);
+    el.classList.toggle('past',i<cur);
+  });
+}
+
+// ═══════════════════════════════
+// SOUND SYSTEM
+// Uses uploaded audio files when available, falls back to Web Audio synthesis.
+// Per 2026 Game Manual Table 5-4:
+//   cavalry  → Match start (Cavalry Charge)
+//   buzzer   → Auto end + Match end (Buzzer)
+//   bells    → Teleop/Transition start (3 Bells)
+//   pop      → Each Alliance Shift (Linear Popping)
+//   whistle  → End Game start (Steam Whistle)
+// ═══════════════════════════════
+let audioCtx = null;
+const soundBuffers = {}; // uploaded file audio buffers keyed by name
+
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+// Load an uploaded file into an AudioBuffer
+function loadSound(name, input) {
+  const file = input.files[0];
+  if (!file) return;
+  const label = document.getElementById('snd-' + name);
+  const picker = input.parentElement;
+  label.textContent = file.name;
+  picker.classList.add('loaded');
+  const reader = new FileReader();
+  reader.onload = e => {
+    const ctx = getAudioCtx();
+    ctx.decodeAudioData(e.target.result.slice(0), buf => {
+      soundBuffers[name] = buf;
+    }, err => {
+      console.warn('Could not decode audio:', err);
+      label.textContent = '⚠ decode error';
+      picker.classList.remove('loaded');
+    });
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// Play an uploaded buffer if available, otherwise run the synthesized fallback
+function playSound(name, fallback) {
+  try {
+    const ctx = getAudioCtx();
+    if (soundBuffers[name]) {
+      const src = ctx.createBufferSource();
+      src.buffer = soundBuffers[name];
+      src.connect(ctx.destination);
+      src.start();
+    } else {
+      fallback();
+    }
+  } catch(e) { /* audio blocked */ }
+}
+
+// ── Synthesized fallbacks ──
+// Each sound matches the character/rhythm of the real FRC cues as closely as
+// possible using only the Web Audio API.
+
+// CAVALRY CHARGE — exact note sequence from the traditional US military bugle call
+// Pitches (concert Bb bugle, harmonic series): G4 G4 C5 E5 G5 G5 E5 C5 G4 E4 C4 E4 G4 C5 E5 G5 E5 G5 C6
+// Rhythm: 8th 8th | qtr 8th 8th | 8th 8th 8th | half | etc  (~ ♩=160)
+function synthCavalryCharge() {
+  const ctx = getAudioCtx(), t = ctx.currentTime;
+  const Q = 0.375; // quarter note at ♩≈160 bpm
+  const E = Q/2, H = Q*2;
+  // [freq_hz, start_beat, dur_beats]  – beat unit = eighth
+  const G4=392, C5=523, E5=659, G5=784, E4=330, C4=262, C6=1047;
+  const beats = [
+    // "Charge!" call — the classic Hollywood cavalry charge
+    [G4, 0,   E], [G4, 0.5, E],
+    [C5, 1,   E], [E5, 1.5, E], [G5, 2,   Q/Q*E],
+    [G5, 3,   E], [E5, 3.5, E], [C5, 4,   E],
+    [G5, 5,   E], [E5, 5.5, E], [C5, 6,   Q*1.5/E*E],
+    [G4, 7.5, E], [E4, 8,   E], [C4, 8.5, E],
+    [E4, 9,   E], [G4, 9.5, E], [C5, 10,  E], [E5, 10.5,E], [G5, 11,  E],
+    [E5, 12,  E], [G5, 12.5,E], [C6, 13,  H/E*E],
+  ];
+  beats.forEach(([f,b,d]) => {
+    const off = b * E;
+    const dur = Math.max(d, 0.06);
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    // Sawtooth + small filter for brassy bugle tone
+    osc.type = 'sawtooth';
+    osc.frequency.value = f;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass'; filt.frequency.value = f * 3; filt.Q.value = 0.8;
+    g.gain.setValueAtTime(0, t+off);
+    g.gain.linearRampToValueAtTime(0.18, t+off+0.012);
+    g.gain.setValueAtTime(0.18, t+off+dur-0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, t+off+dur+0.05);
+    osc.connect(filt); filt.connect(g); g.connect(ctx.destination);
+    osc.start(t+off); osc.stop(t+off+dur+0.08);
+  });
+}
+
+// BUZZER — three harsh descending square-wave blasts, like a game-show wrong-answer buzzer
+function synthBuzzer() {
+  const ctx = getAudioCtx(), t = ctx.currentTime;
+  [0, 0.32, 0.64].forEach(off => {
+    // Mix two detuned square waves for a "harsh" buzz character
+    [100, 107].forEach(baseF => {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(baseF, t+off);
+      osc.frequency.linearRampToValueAtTime(baseF * 0.65, t+off+0.24);
+      g.gain.setValueAtTime(0.22, t+off);
+      g.gain.setValueAtTime(0.22, t+off+0.20);
+      g.gain.exponentialRampToValueAtTime(0.001, t+off+0.28);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t+off); osc.stop(t+off+0.30);
+    });
+  });
+}
+
+// THREE BELLS — ship's bell pattern: ding-ding  ding-ding  ding
+// Each "ding" uses a decaying sine + high overtone for realistic metal bell
+function synthThreeBells() {
+  const ctx = getAudioCtx(), t = ctx.currentTime;
+  // Ship's bell: pairs + single  (ding-ding · ding-ding · ding)
+  const strikes = [0, 0.22, 0.65, 0.87, 1.30]; // 2+2+1 pattern
+  strikes.forEach(off => {
+    const f = 740; // ~F#5, classic ship bell pitch
+    [1, 2.76, 5.4].forEach((mult, i) => { // fundamental + overtones
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f * mult;
+      const vol   = [0.30, 0.12, 0.04][i];
+      const decay = [1.8,  0.45, 0.18][i];
+      g.gain.setValueAtTime(0, t+off);
+      g.gain.linearRampToValueAtTime(vol, t+off+0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t+off+decay);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t+off); o.stop(t+off+decay+0.05);
+    });
+  });
+}
+
+// LINEAR POPPING (Power-Up) — two rapid rising tones, electronic "charge" feel
+function synthLinearPop() {
+  const ctx = getAudioCtx(), t = ctx.currentTime;
+  // Three rapid rising pops with slight pitch stagger
+  [[0, 220, 1760], [0.11, 280, 2200], [0.22, 340, 2640]].forEach(([off, f0, f1]) => {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, t+off);
+    osc.frequency.linearRampToValueAtTime(f1, t+off+0.16);
+    g.gain.setValueAtTime(0, t+off);
+    g.gain.linearRampToValueAtTime(0.26, t+off+0.008);
+    g.gain.setValueAtTime(0.26, t+off+0.12);
+    g.gain.exponentialRampToValueAtTime(0.001, t+off+0.20);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(t+off); osc.stop(t+off+0.24);
+  });
+}
+
+// STEAM WHISTLE — sharp attack, sustained high pitch, noise texture, falling tail
+function synthSteamWhistle() {
+  const ctx = getAudioCtx(), t = ctx.currentTime;
+  // Tonal component — sawtooth with strong attack
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(400, t);
+  osc.frequency.linearRampToValueAtTime(1400, t+0.05); // quick scream upward
+  osc.frequency.setValueAtTime(1300, t+0.05);
+  osc.frequency.linearRampToValueAtTime(1100, t+0.85); // slight fall while held
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.28, t+0.03);
+  g.gain.setValueAtTime(0.28, t+0.70);
+  g.gain.exponentialRampToValueAtTime(0.001, t+1.0);
+  // Steam hiss (band-limited noise)
+  const bufSize = Math.floor(ctx.sampleRate * 1.1);
+  const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i=0; i<bufSize; i++) d[i] = Math.random()*2 - 1;
+  const ns = ctx.createBufferSource(); ns.buffer = buf;
+  const filt = ctx.createBiquadFilter();
+  filt.type = 'bandpass'; filt.frequency.value = 1300; filt.Q.value = 1.5;
+  const ng = ctx.createGain();
+  ng.gain.setValueAtTime(0.09, t);
+  ng.gain.setValueAtTime(0.09, t+0.70);
+  ng.gain.exponentialRampToValueAtTime(0.001, t+1.0);
+  ns.connect(filt); filt.connect(ng); ng.connect(ctx.destination);
+  osc.connect(g); g.connect(ctx.destination);
+  osc.start(t); osc.stop(t+1.05);
+  ns.start(t); ns.stop(t+1.05);
+}
+
+// ── Main play functions (use uploaded file or synthesized fallback) ──
+function playCavalryCharge() { playSound('cavalry', synthCavalryCharge); }
+function playBuzzer()         { playSound('buzzer',  synthBuzzer); }
+function playThreeBells()     { playSound('bells',   synthThreeBells); }
+function playLinearPop()      { playSound('pop',     synthLinearPop); }
+function playSteamWhistle()   { playSound('whistle', synthSteamWhistle); }
+
+function playSoundForPhaseEntry(phaseId) {
+  switch(phaseId) {
+    case 'auto':       if(includeAuto) playCavalryCharge(); break;
+    case 'transition':
+      if(includeAuto) { playBuzzer(); setTimeout(playThreeBells, 700); }
+      else            { playThreeBells(); }
+      break;
+    case 'shift1':     playLinearPop(); break;
+    case 'shift2': case 'shift3': case 'shift4': playLinearPop(); break;
+    case 'endgame':    playSteamWhistle(); break;
+  }
+}
+
+// ── Particles ──
+let pCanvas,pCtx,pParts=[],pTint='#ffffff',pStarted=false;
+function initParticles(){
+  pCanvas=document.getElementById('particles-canvas');
+  pCtx=pCanvas.getContext('2d');
+  resizeP();
+  pParts=Array.from({length:48},newP);
+  window.onresize=resizeP;
+  if(!pStarted){pStarted=true; animP();}
+}
+function resizeP(){ if(pCanvas){pCanvas.width=window.innerWidth;pCanvas.height=window.innerHeight;} }
+function newP(){ return{x:Math.random()*(pCanvas?pCanvas.width:800),y:Math.random()*(pCanvas?pCanvas.height:600),r:Math.random()*1.8+0.4,vx:(Math.random()-.5)*.34,vy:(Math.random()-.5)*.34,a:Math.random()*.42+0.08}; }
+function animP(){
+  if(pCtx){ pCtx.clearRect(0,0,pCanvas.width,pCanvas.height);
+    pParts.forEach(p=>{ p.x+=p.vx; p.y+=p.vy;
+      if(p.x<0)p.x=pCanvas.width; if(p.x>pCanvas.width)p.x=0;
+      if(p.y<0)p.y=pCanvas.height; if(p.y>pCanvas.height)p.y=0;
+      pCtx.beginPath(); pCtx.arc(p.x,p.y,p.r,0,Math.PI*2);
+      pCtx.fillStyle=pTint+Math.floor(p.a*255).toString(16).padStart(2,'0');
+      pCtx.fill();
+    });
+  }
+  requestAnimationFrame(animP);
+}
+</script>
+</body>
+</html>
